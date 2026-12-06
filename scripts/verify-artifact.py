@@ -30,9 +30,12 @@ def main():
     prefix = args.stage / profiles['profiles'][args.profile]['prefix'].lstrip('/')
     if not prefix.is_dir():
         raise SystemExit('Missing staged prefix')
-    files = [p for p in prefix.rglob('*') if p.is_file() and not p.is_symlink()]
+    # Symlinks such as libEGL.so.1 point at the versioned library and are the
+    # names applications actually link against, so keep them for the name check.
+    files = [p for p in prefix.rglob('*') if p.is_file() or p.is_symlink()]
+    regular = [p for p in files if p.is_file() and not p.is_symlink()]
     elves = []
-    for path in files:
+    for path in regular:
         with path.open('rb') as stream:
             header = stream.read(20)
         if header[:4] != b'\x7fELF':

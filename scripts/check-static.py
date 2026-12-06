@@ -87,7 +87,8 @@ def main():
             require("'kgsl'" in opts.split("'freedreno-kmds'", 1)[1][:400], 'meson lacks freedreno-kmds=kgsl')
         else:
             require(not (src / 'src/freedreno/drm/kgsl').exists(), 'DRM profile must remain pristine upstream')
-            status = subprocess.run(['git', 'status', '--porcelain'], cwd=src, text=True,
+            # .eebbk-prepared.json is an untracked provenance stamp, not a source edit.
+            status = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=src, text=True,
                                     check=True, capture_output=True).stdout.strip()
             require(status == '', 'DRM profile source must be pristine')
             devices = (src / 'src/freedreno/common/freedreno_devices.py').read_text()
