@@ -1,76 +1,67 @@
 # EEBBK-S5_Mesa
 
-面向步步高 S5（`sda660-eebbk-h7000`，Snapdragon 660 / Adreno 512）的 **Mesa 源码覆盖层与仅 GitHub Actions 编译**工程。
+面向步步高 S5（`sda660-eebbk-h7000`，Snapdragon 660 / Adreno 512）的 **Mesa 双 profile 构建工程**，编译只在 GitHub Actions 进行。
 
-提供两条互不相同的图形路线：
+| profile | 内核接口 | Mesa 来源 | 用途 | 状态 |
+| --- | --- | --- | --- | --- |
+| `kgsl` | 原厂 `/dev/kgsl-3d0` | `lfdevs/mesa-for-android-container` 固定提交 | 真实 KGSL ioctl + surfaceless EGL/GLES 离屏渲染 | 实验性，未上机 |
+| `drm` | 新内核 MSM DRM `/dev/dri` | 上游 `mesa-26.3.1`，不打补丁 | Freedreno MSM + X11/Wayland/GBM/GLX | 需先有可用 MSM DRM 内核 |
 
-| profile | 内核接口 | 用途 | 状态 |
+两个 profile 都不提供 Adreno 512 的 Vulkan/Turnip（上游明确只支持 generation 6/7/8，A512 为 gen5），也不把 KGSL 伪装成 DRM 节点。
+
+## 固定来源
+
+| 用途 | 仓库 | 版本 | commit |
 | --- | --- | --- | --- |
-| `kgsl` | 原厂 `/dev/kgsl-3d0` | 真实 KGSL ioctl + surfaceless EGL/GLES 离屏渲染 | 实验性，未编译验证，未上机 |
-| `drm` | 新内核 MSM DRM `/dev/dri` | 不打补丁的上游 Mesa Freedreno + X11/Wayland | 需先成功移植 MSM DRM 内核 |
+| `drm` & KGSL 参考 | https://gitlab.freedesktop.org/mesa/mesa.git | `mesa-26.3.1` | `fec8830e9c94b1d67f3d8469467d5529fb2978cd` |
+| `kgsl` | https://github.com/lfdevs/mesa-for-android-container.git | `27.0.0-devel` | `406c855703729224ee9eb2cbe9334f687167f99d` |
+| 构建依赖（drm） | https://gitlab.freedesktop.org/wayland/wayland-protocols.git | `1.49` | `ee78491a237eaff9389a0ccf8680521d074407d3` |
+| 构建依赖（drm） | https://gitlab.freedesktop.org/wayland/wayland.git | `1.23.1` | `a9fec8dd65977c57f4039ced34327204d9b9d779` |
 
-两者都不提供 Adreno 512 的 Vulkan/Turnip 支持，也不会把 KGSL 伪装成 DRM 节点。
+`source.lock.json` 记录全部 pin；`fetch-source.py` 只拉取该 commit 并校验 HEAD。Mesa 26.3.1 与 Ubuntu 24.04 提供的 wayland 版本都不满足 `wayland-egl-backend >= 3` 与 `wayland-protocols >= 1.49`，因此 `drm` profile 在 CI 内从固定源码构建这两个依赖。
 
-## 固定源码
+### 为什么 KGSL 用 fork 而不是给上游打补丁
 
-- Mesa 上游：`https://gitlab.freedesktop.org/mesa/mesa.git`
-- 版本：`mesa-26.3.1`
-- commit：`fec8830e9c94b1d67f3d8469467d5529fb2978cd`
-- `SOURCE_DATE_EPOCH`：`1795017369`
-- KGSL 来源：`lfdevs/mesa-for-android-container`，commit `98f3d6229d61452cef80f8563af7c56ae599dc14`（其上游基础 `4c1c22e9d1a483b27f2502d9becc213257cfa7c5`）
-- Wayland protocols（仅 `drm` profile 构建期依赖）：`1.49`，commit `ee78491a237eaff9389a0ccf8680521d074407d3`
+Mesa 26.3.1 把 EGL 与 gallium DRI 重构成单体加载器，旧的 `*_dri.so` + `loader_extensions` 机制已不存在；早期可用的 KGSL 补丁（针对 fork 的旧基线）无法直接编译进 26.3.1。该 fork 的新版已经把 KGSL winsys 接入当前加载器架构（`pipe_loader` 描述符别名、`/dev/kgsl-3d0` 探测、surfaceless 入口），因此 `kgsl` profile 直接锁定该 fork 提交并不打补丁，`drm` profile 保持上游原样。这是有意的取舍，不是把上游代码假装成支持 KGSL。
 
-补丁与覆盖文件的 SHA-256 记录在 `patches.sha256` 与 `overlay-files.sha256`；构建脚本在下载后逐字节校验，任何偏差即失败。
+## 远程编译
 
-## 为什么需要源码覆盖层
+GitHub **Actions → Pinned Mesa A512 ARM64 → Run workflow**。原生 ARM64 托管 runner 上：
 
-Mesa 上游 `meson.options` 明确说明 Gallium Freedreno 不支持 KGSL；稳定版 KGSL 相关代码并不存在于上游。原厂 H7000 内核是 4.4，只提供 KGSL，因此 `kgsl` profile 需要导入第三方 Gallium KGSL 后端（约 19 个文件、985 行），并额外加入安全修复补丁。上游 Turnip 在 `tu_device.cc` 中只接受 generation 6/7/8，Adreno 512 为 generation 5，故两个 profile 都禁用 Vulkan/Turnip/Zink，未作任何 A512 Vulkan 承诺。
+1. `static`：校验 pin、profile↔来源映射、Python 语法、workflow 权限与 Action 固定 SHA；
+2. `build (kgsl)` / `build (drm)`：拉固定源码 → Meson 配置 → 编译 → 安装到临时前缀 → 校验 AArch64 ELF 与 KMD 标记 → 打包。
 
-`drm` profile 完全不应用补丁，只使用上游 MSM 后端。
-
-## 远程编译（不在本机构建）
-
-GitHub **Actions → Pinned Mesa A512 ARM64 → Run workflow**，或推送修改。构建在原生 ARM64 GitHub 托管 runner 上进行：
-
-1. `static`：校验固定版本、补丁哈希、Python 语法、profile 约束、workflow 权限与 Action 固定 SHA；
-2. `build`（matrix：`kgsl`、`drm`）：下载固定 Mesa 源码 → 校验/应用补丁 → Meson 配置 → 编译 → 安装到临时前缀 → 校验 AArch64 ELF 与预期接口 → 打包产物。
-
-`build-ci.py` 会拒绝在非原生 ARM64 GitHub 托管 runner 上执行，因此本机只能做静态分析：
+`build-ci.py` 要求 `GITHUB_ACTIONS=true`、`RUNNER_ENVIRONMENT=github-hosted`、Linux ARM64，本机只能做静态检查：
 
 ```sh
 python3 scripts/check-static.py
-python3 scripts/check-static.py --source /path/to/prepared-tree --profile kgsl
+python3 scripts/check-static.py --source <prepared-tree> --profile kgsl
 python3 scripts/build-ci.py --profile kgsl --print-plan
 ```
 
 ### 产物
 
-每个 profile 一个 artifact，包含：
+每个 profile 一个 artifact：运行库（`libEGL`、`libGLESv2`、`libgallium*`；`drm` 另含 `msm_dri.so` 等 megadriver 链接）、`BUILD-INFO.json`、`meson-options.json`、完整对应源码压缩包、依赖源码、许可证、`SHA256SUMS`。
 
-- 运行库（`libEGL`、`libGLESv2` 及 Mesa 26 将 DRI 紧集成的 `libgallium*`；`drm` profile 还会由 `dril` 生成 `msm_dri.so` 等 megadriver 链接）；
-- 完整对应 Mesa 源码、补丁、许可证和依赖版本，便于满足源代码提供义务；
-- `BUILD-INFO.json`、`meson-options.json`、`meson-logs/`（失败时）、`SHA256SUMS`。
-
-## 设备侧说明
+## 设备侧
 
 `kgsl`：
 
 ```sh
 export MESA_LOADER_DRIVER_OVERRIDE=kgsl
 export EGL_PLATFORM=surfaceless
+export LD_LIBRARY_PATH=/opt/eebbk-mesa-kgsl/lib
 python3 scripts/egl-smoke.py --prefix /opt/eebbk-mesa-kgsl
 ```
 
-`egl-smoke.py` 会拒绝 llvmpipe/softpipe 等软件回退，只有实际 GPU renderer 字符串与 512 匹配时才算硬件加速成功。
+冒烟脚本拒绝 llvmpipe/softpipe 等软件回退，只有 renderer 字符串为 Adreno 512 才算硬件加速成功。详见 [运行说明](docs/RUNTIME.md)。
 
-`drm`：需要真正 probe 成功的 MSM DRM 内核，出现 `/dev/dri/card*` 后再使用，详见 `docs/RUNTIME.md`。
+`drm`：必须先有 probe 成功的 MSM DRM 内核（`/dev/dri`）。
 
 ## 未验证边界
 
-- 首次 CI 配置/编译结果、目标设备动态链接基线；
-- 原厂内核是否接受本后端使用的全部 ioctl（`GPU_COMMAND`、`GPUOBJ_IMPORT`、`UCHE_GMEM_VADDR` 已由逆向确认出现在原厂 `libgsl` 中；`GPUMEM_ALLOC_ID`/`GPUMEM_FREE_ID`/`GPUOBJ_INFO` 仍有待真机确认）；
-- GPU 渲染正确性、稳定性、显示互操作（X11/Wayland 仅 `drm` profile 承诺）。
+- 首次远程编译结果、目标设备动态链接基线；
+- 原厂内核是否接受后端使用的全部 KGSL ioctl（`GPU_COMMAND`、`GPUOBJ_IMPORT`、`UCHE_GMEM_VADDR` 已由逆向在原厂 `libgsl` 中确认；`GPUMEM_ALLOC_ID`/`GPUMEM_FREE_ID`/`GPUOBJ_INFO` 待真机验证）；
+- GPU 渲染正确性与稳定性；X11/Wayland 仅 `drm` profile 承诺。
 
-逆向得到的原厂 blob、固件和镜像**不在本仓库内**，也不随构建产物分发。
-
-Mesa 源码按文件保留各自 SPDX 许可；本仓库脚本与文档为 MIT，见 `LICENSE`、`LICENSES/` 与 `SOURCE_PROVENANCE.md`。
+原厂固件、镜像与 Qualcomm blob 不在本仓库，也不随产物分发。新增脚本与文档为 MIT；Mesa 源码保留各文件 SPDX 许可，见 `LICENSE`、`LICENSES/`、[来源说明](SOURCE_PROVENANCE.md)。

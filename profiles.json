@@ -21,9 +21,9 @@
   ],
   "profiles": {
     "kgsl": {
-      "status": "experimental-unbuilt-unvalidated",
+      "source": "kgsl_fork",
+      "status": "experimental-unvalidated",
       "prefix": "/opt/eebbk-mesa-kgsl",
-      "patches": true,
       "meson": [
         "-Dfreedreno-kmds=kgsl",
         "-Dplatforms=[]",
@@ -33,12 +33,13 @@
       "runtime": {
         "MESA_LOADER_DRIVER_OVERRIDE": "kgsl",
         "EGL_PLATFORM": "surfaceless"
-      }
+      },
+      "notes": "Real KGSL ioctl backend and surfaceless EGL/GLES off-screen rendering only. No display-server presentation and no /dev/dri node."
     },
     "drm": {
-      "status": "upstream-path-unbuilt-unvalidated",
+      "source": "upstream",
+      "status": "upstream-path-unvalidated",
       "prefix": "/opt/eebbk-mesa-drm",
-      "patches": false,
       "meson": [
         "-Dfreedreno-kmds=msm",
         "-Dplatforms=x11,wayland",
@@ -47,7 +48,8 @@
       ],
       "runtime": {
         "MESA_LOADER_DRIVER_OVERRIDE": "msm"
-      }
+      },
+      "notes": "Unpatched upstream Mesa 26.3.1 with the MSM KMD; requires a kernel whose MSM DRM probe succeeds and therefore real /dev/dri nodes."
     }
   }
 }

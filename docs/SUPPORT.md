@@ -7,7 +7,7 @@
 | Mesa 26.3.1 固定源码 | 只从固定 commit 拉取并校验 |
 | AArch64 ELF | `kgsl`/`drm` 两个 profile 均为原生 ARM64 构建 |
 | A5xx Gallium Freedreno | Adreno 512 属 `CHIP.A5XX`，走 `fd5_screen_init()` |
-| `kgsl` profile 离屏渲染入口 | surfaceless EGL + GLES2，真实 KGSL ioctl |
+| `kgsl` profile 离屏渲染入口 | surfaceless EGL + GLES2，真实 KGSL ioctl（第三方 fork 固定提交） |
 | `drm` profile 完整平台 | MSM KMD，X11/Wayland/GLX/GBM（取决于内核） |
 
 ## 明确不支持
@@ -29,7 +29,7 @@
 
 ## 已知风险
 
-1. `kgsl` 后端来自第三方 fork，非上游维护代码，首次编译与运行都尚未验证。
+1. `kgsl` 后端来自第三方 fork（非上游维护），来源与许可见 `SOURCE_PROVENANCE.md`，运行尚未验证。
 2. 原厂内核对 `GPUMEM_ALLOC_ID`/`GPUMEM_FREE_ID`/`GPUOBJ_INFO` 的实际接受情况待真机确认。
 3. KGSL 内存共享路径默认关闭；启用 dmabuf 共享时依赖 dma-heap 或 ION，原厂仅有 `/dev/ion`，需另行适配。
 4. 无 GPU 执行验证、无性能数据、无稳定性结论。

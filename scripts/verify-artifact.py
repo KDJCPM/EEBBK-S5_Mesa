@@ -49,7 +49,7 @@ def main():
     gallium = [p for p in elves if p.name.startswith('libgallium')]
     if not gallium:
         raise SystemExit('Missing gallium DRI library (libgallium*)')
-    image = b'\0'.join(p.read_bytes() for p in gallium)
+    image = b'\0'.join(p.read_bytes() for p in elves)
     if args.profile == 'kgsl':
         if b'/dev/kgsl-3d0' not in image:
             raise SystemExit('KGSL profile does not reference /dev/kgsl-3d0')

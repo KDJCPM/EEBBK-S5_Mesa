@@ -1,31 +1,42 @@
 {
-  "schema": 1,
+  "schema": 2,
   "checked_utc": "2026-12-06",
-  "upstream": {
-    "url": "https://gitlab.freedesktop.org/mesa/mesa.git",
-    "tag": "mesa-26.3.1",
-    "commit": "fec8830e9c94b1d67f3d8469467d5529fb2978cd",
-    "source_date_epoch": 1795017369
+  "sources": {
+    "upstream": {
+      "url": "https://gitlab.freedesktop.org/mesa/mesa.git",
+      "tag": "mesa-26.3.1",
+      "commit": "fec8830e9c94b1d67f3d8469467d5529fb2978cd",
+      "source_date_epoch": 1795017369,
+      "purpose": "drm profile: pristine upstream Mesa with the MSM KMD"
+    },
+    "kgsl_fork": {
+      "url": "https://github.com/lfdevs/mesa-for-android-container.git",
+      "tag": null,
+      "commit": "406c855703729224ee9eb2cbe9334f687167f99d",
+      "source_date_epoch": 1796398460,
+      "purpose": "kgsl profile: Mesa 27.0.0-devel fork with the Gallium KGSL winsys integrated in the current loader architecture; used unpatched",
+      "third_party": true
+    }
+  },
+  "profiles_source": {
+    "kgsl": "kgsl_fork",
+    "drm": "upstream"
   },
   "research_main": {
     "commit": "aef7195d4f0eb45087c1d3c2baa596595efe6d96",
-    "purpose": "Read-only comparison; never used as the build input"
+    "purpose": "Read-only comparison of upstream Mesa main; never used as a build input"
   },
-  "kgsl_import": {
-    "url": "https://github.com/lfdevs/mesa-for-android-container.git",
-    "commit": "98f3d6229d61452cef80f8563af7c56ae599dc14",
-    "upstream_base": "4c1c22e9d1a483b27f2502d9becc213257cfa7c5",
-    "submit_lifetime_fix": "91f7e8c6f03e10446f6435ba23b5803fd4fef228",
-    "purpose": "Provenance of the vendored patches only; not fetched during the build"
+  "wayland": {
+    "url": "https://gitlab.freedesktop.org/wayland/wayland.git",
+    "tag": "1.23.1",
+    "commit": "a9fec8dd65977c57f4039ced34327204d9b9d779",
+    "purpose": "drm profile build dependency; Ubuntu 24.04 does not provide wayland-egl-backend >= 3"
   },
-  "patches": [
-    "patches/0001-freedreno-kgsl-core-import.patch",
-    "patches/0002-kgsl-safety.patch"
-  ],
   "wayland_protocols": {
     "url": "https://gitlab.freedesktop.org/wayland/wayland-protocols.git",
     "tag": "1.49",
-    "commit": "ee78491a237eaff9389a0ccf8680521d074407d3"
+    "commit": "ee78491a237eaff9389a0ccf8680521d074407d3",
+    "purpose": "Mesa 26.3.1 requires wayland-protocols >= 1.49"
   },
   "tooling": {
     "meson": "1.7.2",

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Fetch the exact upstream commit and apply a hashed local overlay; never build."""
+"""Fetch the exact pinned source for one profile; never build."""
 import argparse
 import hashlib
 import json
@@ -27,36 +27,27 @@ def main():
     parser.add_argument('--dest', type=Path)
     args = parser.parse_args()
     lock = json.loads((ROOT / 'source.lock.json').read_text())
+    profiles = json.loads((ROOT / 'profiles.json').read_text())
+    source_key = profiles['profiles'][args.profile]['source']
+    source = lock['sources'][source_key]
     dest = (args.dest or ROOT / '_work' / ('mesa-' + args.profile)).resolve()
     if not dest.is_relative_to(ROOT / '_work'):
         raise SystemExit('Source destination must be inside this project _work/ directory.')
     if dest.exists():
         raise SystemExit('Destination already exists; preserve it for review and choose a new --dest.')
-    patches = []
-    hashes = dict(line.split(maxsplit=1)[::-1] for line in
-                  (ROOT / 'patches.sha256').read_text().splitlines() if line.strip())
-    for name in lock['patches'] if args.profile == 'kgsl' else []:
-        patch = ROOT / name
-        if sha(patch) != hashes.get(name):
-            raise SystemExit('Patch hash mismatch: ' + name)
-        patches.append(patch)
     dest.mkdir(parents=True)
     run(['git', 'init', '--quiet', str(dest)])
-    run(['git', 'remote', 'add', 'origin', lock['upstream']['url']], dest)
-    run(['git', 'fetch', '--quiet', '--depth=1', '--no-tags', 'origin',
-         lock['upstream']['commit']], dest)
+    run(['git', 'remote', 'add', 'origin', source['url']], dest)
+    run(['git', 'fetch', '--quiet', '--depth=1', '--no-tags', 'origin', source['commit']], dest)
     run(['git', '-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--detach', 'FETCH_HEAD'], dest)
     actual = run(['git', 'rev-parse', 'HEAD'], dest)
-    if actual != lock['upstream']['commit']:
+    if actual != source['commit']:
         raise SystemExit('Fetched source object does not match the lock.')
-    for patch in patches:
-        run(['git', 'apply', '--check', str(patch)], dest)
-        run(['git', 'apply', str(patch)], dest)
-    run(['git', 'diff', '--check'], dest)
     stamp = {
-        'profile': args.profile, 'upstream_commit': actual,
-        'patches': {str(p.relative_to(ROOT)): sha(p) for p in patches},
+        'profile': args.profile, 'source_key': source_key,
+        'url': source['url'], 'upstream_commit': actual,
         'source_lock_sha256': sha(ROOT / 'source.lock.json'),
+        'profiles_sha256': sha(ROOT / 'profiles.json'),
         'state': 'prepared-source-not-built-not-hardware-validated'
     }
     (dest / '.eebbk-prepared.json').write_text(json.dumps(stamp, indent=2) + '\n')

@@ -37,6 +37,23 @@ def archive_tree(source, target, epoch, exclude_git=False):
                 raise RuntimeError('tar failed')
 
 
+def build_dependency(lock, name, key, env, meson_extra):
+    dep = lock[name]
+    source = ROOT / '_work' / (key + '-source')
+    build = ROOT / '_work' / (key + '-build')
+    prefix = ROOT / '_work' / 'deps'
+    run(['git', 'init', '--quiet', source], env=env)
+    run(['git', 'remote', 'add', 'origin', dep['url']], cwd=source, env=env)
+    run(['git', 'fetch', '--quiet', '--depth=1', '--no-tags', 'origin', dep['commit']], cwd=source, env=env)
+    run(['git', 'checkout', '--quiet', '--detach', 'FETCH_HEAD'], cwd=source, env=env)
+    if run(['git', 'rev-parse', 'HEAD'], cwd=source, env=env, capture=True) != dep['commit']:
+        raise SystemExit('Dependency commit mismatch: ' + name)
+    run(['meson', 'setup', build, source, '--prefix=' + str(prefix), '--libdir=lib',
+         '--wrap-mode=nofallback'] + meson_extra, env=env)
+    run(['meson', 'install', '-C', build], env=env)
+    return source, prefix
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['kgsl', 'drm'], required=True)
@@ -45,6 +62,7 @@ def main():
     lock = json.loads((ROOT / 'source.lock.json').read_text())
     profiles = json.loads((ROOT / 'profiles.json').read_text())
     profile = profiles['profiles'][args.profile]
+    source_meta = lock['sources'][profile['source']]
     source = ROOT / '_work' / ('mesa-' + args.profile)
     build = ROOT / '_work' / ('build-' + args.profile)
     stage = ROOT / '_work' / ('stage-' + args.profile)
@@ -53,7 +71,8 @@ def main():
                   '--auto-features=disabled', '--wrap-mode=nofallback', '--libdir=lib',
                   '--prefix=' + profile['prefix']] + profiles['common'] + profile['meson']
     if args.print_plan:
-        print(json.dumps({'profile': args.profile, 'command': meson_args,
+        print(json.dumps({'profile': args.profile, 'source': source_meta['url'],
+                          'commit': source_meta['commit'], 'command': meson_args,
                           'local_build_allowed': False}, indent=2))
         return
     required = {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted',
@@ -62,28 +81,26 @@ def main():
         raise SystemExit('Refusing compilation outside a native ARM64 GitHub-hosted Actions runner.')
     if source.exists() or build.exists() or stage.exists() or dist.exists():
         raise SystemExit('CI requires a fresh workspace; no automatic deletion/reset is performed.')
-    env = dict(os.environ, SOURCE_DATE_EPOCH=str(lock['upstream']['source_date_epoch']),
-               LC_ALL='C.UTF-8', TZ='UTC', PYTHONDONTWRITEBYTECODE='1')
+    epoch = source_meta['source_date_epoch']
+    env = dict(os.environ, SOURCE_DATE_EPOCH=str(epoch), LC_ALL='C.UTF-8', TZ='UTC',
+               PYTHONDONTWRITEBYTECODE='1')
     run([sys.executable, ROOT / 'scripts/check-static.py'], env=env)
     run([sys.executable, ROOT / 'scripts/fetch-source.py', '--profile', args.profile], env=env)
     run([sys.executable, ROOT / 'scripts/check-static.py', '--source', source,
          '--profile', args.profile], env=env)
-    protocol_source = None
+    dependencies = []
     if args.profile == 'drm':
-        dep = lock['wayland_protocols']
-        protocol_source = ROOT / '_work/wayland-protocols'
-        dep_build = ROOT / '_work/wayland-protocols-build'
-        dep_prefix = ROOT / '_work/deps'
-        run(['git', 'init', '--quiet', protocol_source], env=env)
-        run(['git', 'remote', 'add', 'origin', dep['url']], cwd=protocol_source, env=env)
-        run(['git', 'fetch', '--quiet', '--depth=1', '--no-tags', 'origin', dep['commit']], cwd=protocol_source, env=env)
-        run(['git', 'checkout', '--quiet', '--detach', 'FETCH_HEAD'], cwd=protocol_source, env=env)
-        if run(['git', 'rev-parse', 'HEAD'], cwd=protocol_source, env=env, capture=True) != dep['commit']:
-            raise SystemExit('Wayland protocols commit mismatch')
-        run(['meson', 'setup', dep_build, protocol_source, '--prefix=' + str(dep_prefix),
-             '-Dtests=false', '--wrap-mode=nofallback'], env=env)
-        run(['meson', 'install', '-C', dep_build], env=env)
-        env['PKG_CONFIG_PATH'] = str(dep_prefix / 'share/pkgconfig')
+        # wayland-egl-backend >= 3 and wayland-protocols >= 1.49 are newer than Ubuntu 24.04 ships.
+        protocols_source, protocols_prefix = build_dependency(
+            lock, 'wayland_protocols', 'wayland-protocols', env, ['-Dtests=false'])
+        wayland_source, wayland_prefix = build_dependency(
+            lock, 'wayland', 'wayland', env,
+            ['-Ddocumentation=false', '-Dtests=false', '-Dlibraries=true', '-Dscanner=true'])
+        dependencies = [protocols_source, wayland_source]
+        default_pc_path = run(['pkg-config', '--variable', 'pc_path', 'pkg-config'], env=env, capture=True)
+        env['PKG_CONFIG_PATH'] = ':'.join([
+            str(wayland_prefix / 'share/pkgconfig'), str(wayland_prefix / 'lib/pkgconfig'),
+            str(protocols_prefix / 'share/pkgconfig'), default_pc_path])
     run(meson_args, env=env)
     run(['meson', 'compile', '-C', build, '-j', str(min(os.cpu_count() or 2, 4))], env=env)
     run(['meson', 'install', '-C', build, '--destdir', stage], env=env)
@@ -91,27 +108,28 @@ def main():
          '--profile', args.profile], env=env)
     dist.mkdir(parents=True)
     versions = {
-        'source': lock, 'profile': profile, 'host_arch': platform.machine(),
+        'profile': args.profile, 'source': source_meta, 'profile_options': profile,
+        'host_arch': platform.machine(),
         'compiler': run(['cc', '--version'], env=env, capture=True),
         'meson': run(['meson', '--version'], env=env, capture=True),
         'ninja': run(['ninja', '--version'], env=env, capture=True),
         'packages': run(['dpkg-query', '-W', '-f=${Package}=${Version}\\n'], env=env, capture=True),
         'hardware_validation': False,
-        'reproducibility': 'Pinned source and patch bytes; runner image and apt packages are recorded, not bit-for-bit locked.'
+        'reproducibility': 'Pinned source and options; runner image and apt packages are recorded, not bit-for-bit locked.'
     }
     (dist / 'BUILD-INFO.json').write_text(json.dumps(versions, indent=2) + '\n')
     (dist / 'meson-options.json').write_text(run(['meson', 'introspect', '--buildoptions', build], env=env, capture=True) + '\n')
-    for name in ['README.md', 'SOURCE_PROVENANCE.md', 'LICENSE', 'profiles.json', 'source.lock.json', 'patches.sha256']:
+    for name in ['README.md', 'SOURCE_PROVENANCE.md', 'LICENSE', 'profiles.json', 'source.lock.json']:
         shutil.copy2(ROOT / name, dist / name)
     shutil.copytree(ROOT / 'LICENSES', dist / 'LICENSES')
-    shutil.copytree(ROOT / 'patches', dist / 'patches')
     shutil.copytree(ROOT / 'scripts', dist / 'scripts')
     shutil.copytree(ROOT / 'docs', dist / 'docs')
-    name = 'mesa-26.3.1-aarch64-' + args.profile
-    archive_tree(stage, dist / (name + '-runtime.tar.gz'), lock['upstream']['source_date_epoch'])
-    archive_tree(source, dist / (name + '-source.tar.gz'), lock['upstream']['source_date_epoch'], True)
-    if protocol_source:
-        archive_tree(protocol_source, dist / 'wayland-protocols-1.49-source.tar.gz', lock['upstream']['source_date_epoch'], True)
+    tag = source_meta['tag'] or source_meta['commit'][:12]
+    name = 'mesa-' + tag + '-aarch64-' + args.profile
+    archive_tree(stage, dist / (name + '-runtime.tar.gz'), epoch)
+    archive_tree(source, dist / (name + '-source.tar.gz'), epoch, True)
+    for dependency in dependencies:
+        archive_tree(dependency, dist / (dependency.name + '.tar.gz'), epoch, True)
     hashes = []
     for path in sorted(dist.rglob('*')):
         if path.is_file():
