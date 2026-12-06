@@ -1,0 +1,5 @@
+/_work/
+/dist/
+/.ci-venv/
+__pycache__/
+*.pyc

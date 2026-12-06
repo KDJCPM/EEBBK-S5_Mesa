@@ -1,0 +1,53 @@
+{
+  "common": [
+    "-Dgallium-drivers=freedreno",
+    "-Dvulkan-drivers=[]",
+    "-Dvulkan-layers=[]",
+    "-Dllvm=disabled",
+    "-Ddraw-use-llvm=false",
+    "-Dgallium-rusticl=false",
+    "-Dgallium-va=disabled",
+    "-Dvideo-codecs=[]",
+    "-Dglvnd=disabled",
+    "-Dopengl=true",
+    "-Degl=enabled",
+    "-Dgles1=disabled",
+    "-Dgles2=enabled",
+    "-Dbuild-tests=false",
+    "-Dvalgrind=disabled",
+    "-Dlibunwind=disabled",
+    "-Dzstd=enabled",
+    "-Dtools=[]"
+  ],
+  "profiles": {
+    "kgsl": {
+      "status": "experimental-unbuilt-unvalidated",
+      "prefix": "/opt/eebbk-mesa-kgsl",
+      "patches": true,
+      "meson": [
+        "-Dfreedreno-kmds=kgsl",
+        "-Dplatforms=[]",
+        "-Dglx=disabled",
+        "-Dgbm=disabled"
+      ],
+      "runtime": {
+        "MESA_LOADER_DRIVER_OVERRIDE": "kgsl",
+        "EGL_PLATFORM": "surfaceless"
+      }
+    },
+    "drm": {
+      "status": "upstream-path-unbuilt-unvalidated",
+      "prefix": "/opt/eebbk-mesa-drm",
+      "patches": false,
+      "meson": [
+        "-Dfreedreno-kmds=msm",
+        "-Dplatforms=x11,wayland",
+        "-Dglx=dri",
+        "-Dgbm=enabled"
+      ],
+      "runtime": {
+        "MESA_LOADER_DRIVER_OVERRIDE": "msm"
+      }
+    }
+  }
+}

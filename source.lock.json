@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "checked_utc": "2026-12-06",
+  "upstream": {
+    "url": "https://gitlab.freedesktop.org/mesa/mesa.git",
+    "tag": "mesa-26.3.1",
+    "commit": "fec8830e9c94b1d67f3d8469467d5529fb2978cd",
+    "source_date_epoch": 1795017369
+  },
+  "research_main": {
+    "commit": "aef7195d4f0eb45087c1d3c2baa596595efe6d96",
+    "purpose": "Read-only comparison; never used as the build input"
+  },
+  "kgsl_import": {
+    "url": "https://github.com/lfdevs/mesa-for-android-container.git",
+    "commit": "98f3d6229d61452cef80f8563af7c56ae599dc14",
+    "upstream_base": "4c1c22e9d1a483b27f2502d9becc213257cfa7c5",
+    "submit_lifetime_fix": "91f7e8c6f03e10446f6435ba23b5803fd4fef228",
+    "purpose": "Provenance of the vendored patches only; not fetched during the build"
+  },
+  "patches": [
+    "patches/0001-freedreno-kgsl-core-import.patch",
+    "patches/0002-kgsl-safety.patch"
+  ],
+  "wayland_protocols": {
+    "url": "https://gitlab.freedesktop.org/wayland/wayland-protocols.git",
+    "tag": "1.49",
+    "commit": "ee78491a237eaff9389a0ccf8680521d074407d3"
+  },
+  "tooling": {
+    "meson": "1.7.2",
+    "Mako": "1.3.10",
+    "PyYAML": "6.0.2",
+    "packaging": "25.0"
+  }
+}
