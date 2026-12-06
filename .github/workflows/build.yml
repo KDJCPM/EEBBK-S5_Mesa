@@ -63,7 +63,7 @@ jobs:
       - name: Upload runtime, corresponding source and license bundle
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: mesa-26.3.1-aarch64-${{ matrix.profile }}
+          name: mesa-aarch64-${{ matrix.profile }}
           path: dist/${{ matrix.profile }}/
           if-no-files-found: error
           retention-days: 14
